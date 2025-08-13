@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Inventario • Café Derrama'o</title>
+
+<meta name="theme-color" content="#0c0f14"/>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+
+<!-- jsPDF para PDF en texto (sin html2canvas) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+<style>
+  :root{
+    --bg: #0c0f14;
+    --card: rgba(255,255,255,0.06);
+    --card-border: rgba(255,255,255,0.12);
+    --text: #f4f7fb;
+    --muted: #c9d2e1;
+    --accent: #00FFD1;
+    --danger: #ff3b3b;
+    --ok: #33d17a;
+    --glow: 0 0 12px rgba(0,255,209,.55), 0 0 28px rgba(0,255,209,.25);
+    --glow-danger: 0 0 12px rgba(255,59,59,.55), 0 0 28px rgba(255,59,59,.25);
+    --glass: rgba(255,255,255,0.08);
+    --radius: 20px;
+  }
+
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; color:var(--text);
+    background: url('https://i.imgur.com/XA9QpW7.png') no-repeat center center / cover fixed;
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Inter, "Helvetica Neue", Arial;
+  }
+
+  header{
+    position:sticky; top:0; z-index:10;
+    display:flex; align-items:center; gap:14px;
+    padding:12px 16px; backdrop-filter: blur(8px);
+    background: linear-gradient(180deg, rgba(12,15,20,0.9), rgba(12,15,20,0.5) 60%, transparent);
+    border-bottom:1px solid var(--card-border);
+  }
+  header img.logo{height:44px; width:auto; filter: drop-shadow(0 0 10px rgba(0,0,0,.4));}
+  header h1{font-size:1.1rem; margin:0; letter-spacing:.3px}
+  .spacer{flex:1}
+
+  .toolbar{
+    display:flex; flex-wrap:wrap; gap:10px;
+  }
+  .btn{
+    appearance:none; border:none; cursor:pointer; color:#061016; font-weight:700;
+    background: linear-gradient(90deg, var(--accent), #89fff1);
+    padding:12px 16px; border-radius:14px; box-shadow: var(--glow);
+    transition: transform .08s ease, filter .2s ease;
+    text-shadow: 0 1px 0 rgba(255,255,255,.5);
+  }
+  .btn:hover{ filter:brightness(1.05) }
+  .btn:active{ transform: translateY(1px) scale(.99) }
+  .btn.ghost{
+    background: transparent; color: var(--text); border:1px solid var(--card-border);
+    text-shadow:none; box-shadow: none;
+  }
+  .btn.ghost:hover{ box-shadow: 0 0 0 2px rgba(255,255,255,0.07) inset }
+
+  main{ padding:16px; max-width:1100px; margin:0 auto; }
+
+  .grid{
+    display:grid; gap:12px;
+    grid-template-columns: repeat( auto-fill, minmax(160px, 1fr) );
+  }
+
+  .card{
+    position:relative; border-radius: var(--radius);
+    background: var(--card);
+    border:1px solid var(--card-border);
+    overflow:hidden; padding:12px;
+    transition: transform .2s ease, box-shadow .3s ease, border-color .3s ease;
+    backdrop-filter: blur(4px);
+  }
+  .card.ok{ box-shadow: var(--glow); border-color: rgba(0,255,209,.35); }
+  .card.low{ box-shadow: var(--glow-danger); border-color: rgba(255,59,59,.35); }
+  .card:hover{ transform: translateY(-3px) }
+
+  .card .image-wrap{
+    position: relative;
+    width:100%; aspect-ratio: 1/1; display:flex; align-items:center; justify-content:center;
+    background: linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,0.01));
+    border-radius: 14px; overflow:hidden;
+    animation: floaty 3s ease-in-out infinite;
+  }
+  .card img{max-width:80%; max-height:80%; filter: drop-shadow(0 6px 12px rgba(0,0,0,.45));}
+
+  .qty-badge{
+    position:absolute; top:6px; right:6px; z-index:2;
+    font-weight:800;
+    background: rgba(0,0,0,.75);
+    border:1px solid var(--card-border);
+    padding:4px 8px; border-radius:999px;
+    font-size:.85rem; color:#fff;
+    box-shadow: 0 2px 8px rgba(0,0,0,.35);
+  }
+
+  .name{
+    margin:10px 2px 8px; font-size:.95rem; text-align:center; min-height:2.5em; line-height:1.25;
+  }
+
+  .quick-controls{
+    display:flex; gap:8px; margin-top:8px;
+  }
+  .pill{
+    flex:1; text-align:center; padding:8px 10px; border-radius:12px;
+    background: linear-gradient(90deg, rgba(255,255,255,.08), rgba(255,255,255,.03));
+    border:1px solid var(--card-border); color: var(--muted); font-weight:700; cursor:pointer;
+    transition: transform .08s ease, background .2s ease;
+  }
+  .pill:hover{ background: linear-gradient(90deg, rgba(255,255,255,.12), rgba(255,255,255,.06)) }
+  .pill:active{ transform: translateY(1px) }
+
+  .edit-btn{
+    width:100%; margin-top:8px;
+    background: linear-gradient(90deg, #ffd166, #ffe29e); color:#2d1b00; box-shadow: 0 0 12px rgba(255,209,102,.45);
+  }
+
+  .modal-backdrop{
+    position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:center; justify-content:center; z-index:50;
+  }
+  .modal{ width:min(720px, 94vw); max-height:86vh; overflow:auto; background: var(--glass);
+    border:1px solid var(--card-border); border-radius:20px; padding:16px;
+    backdrop-filter: blur(10px);
+  }
+  .modal h3{margin:0 0 10px}
+  .row{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+  .row3{display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px}
+  label{font-size:.85rem; color:var(--muted)}
+  input[type="text"], input[type="number"], textarea{
+    width:100%; padding:10px 12px; border-radius:12px; border:1px solid var(--card-border);
+    background: rgba(0,0,0,.35); color:var(--text);
+    outline:none;
+  }
+  textarea{min-height:90px; resize:vertical}
+
+  .footer-actions{ display:flex; gap:8px; justify-content:flex-end; margin-top:10px }
+  .danger{ background: linear-gradient(90deg, var(--danger), #ff9191); color:#1a0000; box-shadow: var(--glow-danger); }
+
+  .report{
+    background: rgba(0,0,0,.45); border:1px solid var(--card-border); border-radius:18px; padding:14px;
+  }
+  .report h4{margin:6px 0 10px}
+  table{width:100%; border-collapse: collapse; font-size:.95rem}
+  th, td{ border-bottom:1px solid rgba(255,255,255,.12); padding:8px 6px; text-align:left }
+  th{ color:#bfece6; font-weight:800 }
+  tfoot td{ font-weight:800 }
+
+  .history-list{ display:flex; flex-direction:column; gap:10px; margin-top:8px }
+  .history-item{
+    padding:10px 12px; border-radius:14px; background: rgba(255,255,255,.06);
+    border:1px solid var(--card-border); display:flex; justify-content:space-between; align-items:center;
+  }
+  .history-item small{ color:var(--muted) }
+  .history-actions{ display:flex; gap:8px }
+
+  @media (max-width: 640px){
+    .row, .row3{ grid-template-columns:1fr }
+    header h1{ display:none }
+  }
+
+  @keyframes floaty { 0%{transform:translateY(0)} 50%{transform:translateY(-3px)} 100%{transform:translateY(0)} }
+</style>
+</head>
+<body>
+
+<header>
+  <img class="logo" src="https://i.imgur.com/fWXzqUo.png" alt="Logo Café Derrama'o" />
+  <h1>Inventario de Café Derrama'o</h1>
+  <div class="spacer"></div>
+  <div class="toolbar">
+    <button class="btn" id="btnReport">Crear reporte de inventario</button>
+    <button class="btn ghost" id="btnHistory">Historial</button>
+    <button class="btn ghost" id="btnReset">Resetear datos (inicial)</button>
+  </div>
+</header>
+
+<main>
+  <section id="grid" class="grid"></section>
+</main>
+
+<!-- Modal Editar Producto -->
+<div class="modal-backdrop" id="editBackdrop" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+    <h3 id="editTitle">Editar producto</h3>
+    <div class="row">
+      <div>
+        <label>Nombre</label>
+        <input type="text" id="editName" />
+      </div>
+      <div>
+        <label>Cantidad en inventario</label>
+        <input type="number" id="editQty" min="0" />
+      </div>
+    </div>
+    <div class="row3" style="margin-top:10px">
+      <div>
+        <label>Mínimo deseado</label>
+        <input type="number" id="editMin" min="0" />
+      </div>
+      <div>
+        <label>Costo aprox (por unidad)</label>
+        <input type="number" id="editCost" min="0" step="0.01" />
+      </div>
+      <div>
+        <label>Lugar de compra preferido</label>
+        <input type="text" id="editStore" placeholder="Ej. Costco, Sam's, Walmart..." />
+      </div>
+    </div>
+    <div style="margin-top:10px">
+      <label>Comentarios</label>
+      <textarea id="editNotes" placeholder="Observaciones, marcas preferidas, etc."></textarea>
+    </div>
+    <div class="footer-actions">
+      <button class="btn ghost" id="editCancel">Cancelar</button>
+      <button class="btn" id="editSave">Guardar</button>
+      <button class="btn danger" id="editDelete">Eliminar producto</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Reporte -->
+<div class="modal-backdrop" id="reportBackdrop" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
+    <h3 id="reportTitle">Reporte de Inventario</h3>
+    <div id="reportContainer" class="report"></div>
+    <div class="footer-actions">
+      <button class="btn ghost" id="reportClose">Cerrar</button>
+      <button class="btn" id="reportSave">Guardar en historial</button>
+      <button class="btn" id="reportPDF">Descargar PDF</button>
+      <button class="btn" id="reportTXT">Descargar TXT</button>
+      <button class="btn" id="reportWA">Enviar WhatsApp</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Historial -->
+<div class="modal-backdrop" id="historyBackdrop" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="historyTitle">
+    <h3 id="historyTitle">Historial de reportes</h3>
+    <div id="historyList" class="history-list"></div>
+    <div class="footer-actions">
+      <button class="btn ghost" id="historyClose">Cerrar</button>
+      <button class="btn danger" id="historyClear">Borrar historial</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* PWA: registrar Service Worker */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(console.error);
+  });
+}
+
+/* =========================
+   Datos iniciales
+========================= */
+const INITIAL_PRODUCTS = [
+  { name: "Jabón de Fregar", img:"https://i.imgur.com/0XBrTj9.png" },
+  { name: "Café", img:"https://i.imgur.com/HzuTdOM.png" },
+  { name: "Leche Regular", img:"https://i.imgur.com/pmmFUVc.png" },
+  { name: "Leche Sin Lactosa", img:"https://i.imgur.com/9oce5xf.png" },
+  { name: "Chai", img:"https://i.imgur.com/jsNLdEd.png" },
+  { name: "Chocolate", img:"https://i.imgur.com/fgCVjIF.png" },
+  { name: "Syrup", img:"https://i.imgur.com/8TCFaOo.png" },
+  { name: "Marshmallow", img:"https://i.imgur.com/Vr5B9K1.png" },
+  { name: "Agua", img:"https://i.imgur.com/HvTBF45.png" },
+  { name: "Vasos Café", img:"https://i.imgur.com/SVdMA3P.png" },
+  { name: "Vasos Hielo", img:"https://i.imgur.com/4odBZuP.png" },
+  { name: "Tapas Café", img:"https://i.imgur.com/knAUmbK.png" },
+  { name: "Tapas Hielo", img:"https://i.imgur.com/ejwatgs.png" },
+  { name: "Mezclador", img:"https://i.imgur.com/qiTvncc.png" },
+  { name: "Acohol 70%", img:"https://i.imgur.com/SeYvSLo.png" },
+  { name: "Servilleta", img:"https://i.imgur.com/RbiU69C.png" },
+  { name: "Azúcar Regular", img:"https://i.imgur.com/0LSiqlo.png" },
+  { name: "Azúcar Morena", img:"https://i.imgur.com/Er2GwTZ.png" },
+  { name: "Azúcar Dieta", img:"https://i.imgur.com/ortbwDC.png" },
+  { name: "Guantes", img:"https://i.imgur.com/c2J91ot.png" },
+  { name: "Esponja", img:"https://i.imgur.com/FfQQRqv.png" },
+  { name: "Sorbetos", img:"https://i.imgur.com/ZfLRbR6.png" }
+].map((p, i)=>({
+  id: i+1,
+  ...p,
+  qty: 0,
+  min: 1,
+  cost: 0,
+  store: "",
+  notes: ""
+}));
+
+/* =========================
+   Persistencia
+========================= */
+const LS_KEY = "derramaoProducts";
+const HIST_KEY = "derramaoHistory";
+
+function loadProducts(){
+  const raw = localStorage.getItem(LS_KEY);
+  if(!raw){ localStorage.setItem(LS_KEY, JSON.stringify(INITIAL_PRODUCTS)); return [...INITIAL_PRODUCTS]; }
+  try{
+    const arr = JSON.parse(raw);
+    return arr.map((p,idx)=>({
+      id: p.id ?? (idx+1),
+      name: p.name ?? "",
+      img: p.img ?? "",
+      qty: Number(p.qty ?? 0),
+      min: Number(p.min ?? 1),
+      cost: Number(p.cost ?? 0),
+      store: p.store ?? "",
+      notes: p.notes ?? ""
+    }));
+  }catch(e){
+    console.warn("Restaurando datos iniciales por error de parseo.");
+    localStorage.setItem(LS_KEY, JSON.stringify(INITIAL_PRODUCTS));
+    return [...INITIAL_PRODUCTS];
+  }
+}
+function saveProducts(products){ localStorage.setItem(LS_KEY, JSON.stringify(products)); }
+
+function loadHistory(){
+  const raw = localStorage.getItem(HIST_KEY);
+  if(!raw) return [];
+  try{ return JSON.parse(raw); } catch{ return []; }
+}
+function saveHistory(list){ localStorage.setItem(HIST_KEY, JSON.stringify(list)); }
+
+/* =========================
+   Render de tarjetas
+========================= */
+const grid = document.getElementById('grid');
+let products = loadProducts();
+
+function cardStatus(p){ return (p.qty < p.min) ? 'low' : 'ok'; }
+
+function render(){
+  grid.innerHTML = "";
+  products.forEach(p=>{
+    const card = document.createElement('div');
+    card.className = `card ${cardStatus(p)}`;
+
+    const imageWrap = document.createElement('div');
+    imageWrap.className = 'image-wrap';
+
+    const badge = document.createElement('div');
+    badge.className = 'qty-badge';
+    badge.textContent = p.qty;
+
+    const img = document.createElement('img');
+    img.src = p.img; img.alt = p.name;
+
+    imageWrap.appendChild(badge);
+    imageWrap.appendChild(img);
+
+    const name = document.createElement('div');
+    name.className = 'name';
+    name.textContent = p.name;
+
+    const controls = document.createElement('div');
+    controls.className = 'quick-controls';
+    const minus = document.createElement('button');
+    minus.className = 'pill'; minus.textContent = '–';
+    minus.onclick = ()=>{ updateQty(p.id, p.qty - 1); };
+
+    const plus = document.createElement('button');
+    plus.className = 'pill'; plus.textContent = '+';
+    plus.onclick = ()=>{ updateQty(p.id, p.qty + 1); };
+
+    controls.append(minus, plus);
+
+    const editBtn = document.createElement('button');
+    editBtn.className = 'btn edit-btn';
+    editBtn.textContent = 'Editar';
+    editBtn.onclick = ()=> openEdit(p.id);
+
+    card.append(imageWrap, name, controls, editBtn);
+    grid.appendChild(card);
+  });
+}
+
+function updateQty(id, newQty){
+  products = products.map(p=> p.id===id ? {...p, qty: Math.max(0, Number(newQty)||0)} : p );
+  saveProducts(products);
+  render();
+}
+
+/* =========================
+   Modal editar
+========================= */
+const editBackdrop = document.getElementById('editBackdrop');
+const editName = document.getElementById('editName');
+const editQty = document.getElementById('editQty');
+const editMin = document.getElementById('editMin');
+const editCost = document.getElementById('editCost');
+const editStore = document.getElementById('editStore');
+const editNotes = document.getElementById('editNotes');
+const editCancel = document.getElementById('editCancel');
+const editSave = document.getElementById('editSave');
+const editDelete = document.getElementById('editDelete');
+
+let editingId = null;
+
+function openEdit(id){
+  const p = products.find(x=>x.id===id);
+  if(!p) return;
+  editingId = id;
+  editName.value = p.name;
+  editQty.value = p.qty;
+  editMin.value = p.min;
+  editCost.value = p.cost;
+  editStore.value = p.store;
+  editNotes.value = p.notes;
+  editBackdrop.style.display = 'flex';
+}
+function closeEdit(){ editBackdrop.style.display = 'none'; editingId = null; }
+
+editCancel.onclick = closeEdit;
+editBackdrop.addEventListener('click', (e)=>{ if(e.target===editBackdrop) closeEdit(); });
+
+editSave.onclick = ()=>{
+  if(editingId==null) return;
+  products = products.map(p=>{
+    if(p.id!==editingId) return p;
+    return {
+      ...p,
+      name: editName.value.trim() || p.name,
+      qty: Math.max(0, Number(editQty.value)||0),
+      min: Math.max(0, Number(editMin.value)||0),
+      cost: Math.max(0, Number(editCost.value)||0),
+      store: editStore.value.trim(),
+      notes: editNotes.value.trim()
+    };
+  });
+  saveProducts(products);
+  render();
+  closeEdit();
+};
+
+editDelete.onclick = ()=>{
+  if(editingId==null) return;
+  if(!confirm("¿Eliminar este producto del inventario?")) return;
+  products = products.filter(p=> p.id!==editingId);
+  saveProducts(products);
+  render();
+  closeEdit();
+};
+
+/* =========================
+   Reporte
+========================= */
+const btnReport = document.getElementById('btnReport');
+const reportBackdrop = document.getElementById('reportBackdrop');
+const reportContainer = document.getElementById('reportContainer');
+const reportClose = document.getElementById('reportClose');
+const reportSave = document.getElementById('reportSave');
+const reportPDF = document.getElementById('reportPDF');
+const reportTXT = document.getElementById('reportTXT');
+const reportWA  = document.getElementById('reportWA');
+
+function fmt(n){ return Number(n).toLocaleString('es-PR', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+function todayStr(){
+  const d = new Date();
+  return d.toLocaleString('es-PR', { dateStyle:'medium', timeStyle:'short' });
+}
+
+function buildReportHTML(empName){
+  const lows = products
+    .map(p=>{
+      const need = Math.max(0, Number(p.min) - Number(p.qty));
+      const costLine = (p.cost>0 && need>0) ? (p.cost * need) : 0;
+      return {...p, need, costLine};
+    })
+    .filter(p=> p.need>0);
+
+  const total = lows.reduce((acc,p)=> acc + (p.costLine||0), 0);
+
+  const rowsAll = products.map(p=>{
+    const status = (p.qty < p.min) ? "BAJO" : "OK";
+    return `
+      <tr>
+        <td>${p.name}</td>
+        <td>${p.qty}</td>
+        <td>${p.min}</td>
+        <td>${p.cost>0 ? "$"+fmt(p.cost) : "—"}</td>
+        <td>${p.store || "—"}</td>
+        <td>${p.notes ? p.notes.replace(/\\n/g,"; ") : "—"}</td>
+        <td>${status}</td>
+      </tr>`;
+  }).join("");
+
+  const rowsBuy = lows.length ? lows.map(p=>{
+    return `
+      <tr>
+        <td>${p.name}</td>
+        <td>${p.qty}</td>
+        <td>${p.min}</td>
+        <td>${p.need}</td>
+        <td>${p.cost>0 ? "$"+fmt(p.cost) : "—"}</td>
+        <td>${p.costLine>0 ? "$"+fmt(p.costLine) : "—"}</td>
+        <td>${p.store || "—"}</td>
+      </tr>`;
+  }).join("") : `<tr><td colspan="7">Inventario al día. No hay compras urgentes.</td></tr>`;
+
+  return `
+    <div id="reportRoot">
+      <h4>Empleado: ${empName || "—"} &nbsp;•&nbsp; Fecha: ${todayStr()}</h4>
+      <p style="color:#cfe; margin:6px 0 10px">Resumen de productos que requieren compra (cantidad necesaria = mínimo - inventario actual):</p>
+      <div style="overflow:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Producto</th><th>Inventario</th><th>Mín.</th><th>Necesario</th><th>Costo/u</th><th>Subtotal</th><th>Tienda</th>
+            </tr>
+          </thead>
+          <tbody>${rowsBuy}</tbody>
+          <tfoot>
+            <tr>
+              <td colspan="5"></td>
+              <td>Total: ${lows.length ? "$"+fmt(total) : "—"}</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <h4 style="margin-top:16px">Detalle completo</h4>
+      <div style="overflow:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Producto</th><th>Inv.</th><th>Mín.</th><th>Costo/u</th><th>Tienda</th><th>Comentarios</th><th>Estado</th>
+            </tr>
+          </thead>
+          <tbody>${rowsAll}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function buildReportText(empName){
+  const lines = [];
+  lines.push(`Inventario Café Derrama'o`);
+  lines.push(`Empleado: ${empName || "-"}`);
+  lines.push(`Fecha: ${todayStr()}`);
+  lines.push(``);
+  lines.push(`== COMPRAS NECESARIAS ==`);
+  let total = 0;
+  let any = false;
+  products.forEach(p=>{
+    const need = Math.max(0, Number(p.min) - Number(p.qty));
+    if(need>0){
+      any = true;
+      const sub = (p.cost>0) ? p.cost*need : 0;
+      total += sub;
+      lines.push(`• ${p.name} | Inv:${p.qty} | Min:${p.min} | Necesario:${need} | $/u:${p.cost||"-"} | Subtotal:${sub?("$"+fmt(sub)):"-" } | Tienda:${p.store||"-"}`);
+    }
+  });
+  if(!any){ lines.push(`(Inventario al día)`); }
+  lines.push(`Total estimado: ${total?("$"+fmt(total)):"-"}`);
+  lines.push(``);
+  lines.push(`== DETALLE COMPLETO ==`);
+  products.forEach(p=>{
+    const estado = (p.qty<p.min) ? "BAJO" : "OK";
+    lines.push(`• ${p.name} | Inv:${p.qty} | Min:${p.min} | $/u:${p.cost||"-"} | Tienda:${p.store||"-"} | Estado:${estado} | Coment:${p.notes? p.notes.replace(/\\n/g," ") : "-"}`);
+  });
+  return lines.join("\\n");
+}
+
+let lastReportHTML = "";
+let lastReportTXT = "";
+
+btnReport.onclick = ()=>{
+  const empName = prompt("Nombre del empleado que realiza el inventario:");
+  lastReportHTML = buildReportHTML(empName);
+  lastReportTXT  = buildReportText(empName);
+  reportContainer.innerHTML = lastReportHTML;
+  reportBackdrop.style.display = 'flex';
+};
+
+reportClose.onclick = ()=> reportBackdrop.style.display = 'none';
+reportBackdrop.addEventListener('click', (e)=>{ if(e.target===reportBackdrop) reportBackdrop.style.display='none'; });
+
+reportSave.onclick = ()=>{
+  if(!lastReportTXT){ alert("Primero crea un reporte."); return; }
+  const title = (lastReportTXT.split("\\n")[1]||"Empleado:-").replace("Empleado: ","").trim();
+  const entry = {
+    id: (crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()),
+    when: new Date().toISOString(),
+    employee: title || "",
+    text: lastReportTXT,
+    html: lastReportHTML
+  };
+  const hist = loadHistory();
+  hist.unshift(entry);
+  saveHistory(hist);
+  alert("Reporte guardado en historial.");
+};
+
+reportTXT.onclick = ()=>{
+  if(!lastReportTXT){ alert("Primero crea un reporte."); return; }
+  const blob = new Blob([lastReportTXT], {type:"text/plain;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `Inventario_Cafe_Derramao_${new Date().toISOString().slice(0,19).replaceAll(":","-")}.txt`;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+};
+
+/* ====== PDF (texto plano) ====== */
+reportPDF.onclick = ()=>{
+  if(!lastReportTXT){ alert("Primero crea un reporte."); return; }
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
+
+  const margin = 40;
+  const pageW = pdf.internal.pageSize.getWidth();
+  const pageH = pdf.internal.pageSize.getHeight();
+  const maxWidth = pageW - margin*2;
+  const lineHeight = 16;
+
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(12);
+  pdf.text("Inventario Café Derrama'o — Reporte", margin, margin);
+  pdf.setFontSize(11);
+
+  const lines = pdf.splitTextToSize(lastReportTXT, maxWidth);
+  let y = margin + 22;
+
+  lines.forEach(line=>{
+    if(y > pageH - margin){
+      pdf.addPage();
+      y = margin;
+    }
+    pdf.text(line, margin, y);
+    y += lineHeight;
+  });
+
+  const fname = `Inventario_Cafe_Derramao_${new Date().toISOString().slice(0,10)}.pdf`;
+  pdf.save(fname);
+};
+
+/* ====== WhatsApp con fallback ====== */
+function openWhatsAppWithFallback(text){
+  const num = "17876152596"; // 787-615-2596 en formato internacional
+  const msg = encodeURIComponent(text);
+
+  const url1 = `https://wa.me/${num}?text=${msg}`;
+  const url2 = `https://api.whatsapp.com/send?phone=${num}&text=${msg}`;
+
+  const w = window.open(url1, "_blank");
+  if(!w || w.closed || typeof w.closed === 'undefined'){
+    const w2 = window.open(url2, "_blank");
+    if(!w2 || w2.closed || typeof w2.closed === 'undefined'){
+      window.location.href = url2;
+    }
+  }
+}
+
+reportWA.onclick = ()=>{
+  if(!lastReportTXT){ alert("Primero crea un reporte."); return; }
+  openWhatsAppWithFallback(lastReportTXT);
+};
+
+/* =========================
+   Historial
+========================= */
+const btnHistory = document.getElementById('btnHistory');
+const historyBackdrop = document.getElementById('historyBackdrop');
+const historyList = document.getElementById('historyList');
+const historyClose = document.getElementById('historyClose');
+const historyClear = document.getElementById('historyClear');
+
+btnHistory.onclick = ()=>{
+  renderHistory();
+  historyBackdrop.style.display = 'flex';
+};
+historyClose.onclick = ()=> historyBackdrop.style.display='none';
+historyBackdrop.addEventListener('click', (e)=>{ if(e.target===historyBackdrop) historyBackdrop.style.display='none'; });
+
+historyClear.onclick = ()=>{
+  if(confirm("¿Borrar todo el historial?")){ saveHistory([]); renderHistory(); }
+};
+
+function niceDate(iso){
+  const d = new Date(iso);
+  return d.toLocaleString('es-PR', {dateStyle:'medium', timeStyle:'short'});
+}
+
+function renderHistory(){
+  const hist = loadHistory();
+  historyList.innerHTML = "";
+  if(!hist.length){
+    historyList.innerHTML = `<div class="history-item"><span>No hay reportes guardados.</span></div>`;
+    return;
+  }
+  hist.forEach(item=>{
+    const row = document.createElement('div');
+    row.className = 'history-item';
+
+    const left = document.createElement('div');
+    left.innerHTML = `<strong>${item.employee || "—"}</strong><br><small>${niceDate(item.when)}</small>`;
+
+    const actions = document.createElement('div');
+    actions.className = 'history-actions';
+
+    const view = document.createElement('button');
+    view.className = 'btn ghost'; view.textContent = 'Ver';
+    view.onclick = ()=>{
+      lastReportHTML = item.html;
+      lastReportTXT  = item.text;
+      reportContainer.innerHTML = lastReportHTML;
+      reportBackdrop.style.display = 'flex';
+    };
+
+    const del = document.createElement('button');
+    del.className = 'btn danger'; del.textContent = 'Eliminar';
+    del.onclick = ()=>{
+      const rest = loadHistory().filter(h=> h.id !== item.id);
+      saveHistory(rest); renderHistory();
+    };
+
+    actions.append(view, del);
+    row.append(left, actions);
+    historyList.appendChild(row);
+  });
+}
+
+/* =========================
+   Resetear datos
+========================= */
+const btnReset = document.getElementById('btnReset');
+btnReset.onclick = ()=>{
+  if(!confirm("Esto restablecerá los productos al estado inicial (no borra historial). ¿Continuar?")) return;
+  localStorage.setItem(LS_KEY, JSON.stringify(INITIAL_PRODUCTS));
+  products = loadProducts(); render();
+};
+
+/* =========================
+   Inicio
+========================= */
+render();
+</script>
+</body>
+</html>
